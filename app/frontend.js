@@ -93,6 +93,8 @@ async function consultarIAparticular() {
     try {
         const formData = new FormData();
         formData.append("pregunta", preguntaInput.value);
+        // Se envia el esfuerzo elegido en el desplegable (auto, bajo, medio o alto)
+        formData.append("esfuerzo", document.querySelector(".esfuerzo-ia-particular").value);
 
         const response = await secureFetch(`${API_URL}/assistant-alumno/analisys`, {
             method: "POST",
@@ -102,7 +104,12 @@ async function consultarIAparticular() {
         const data = await response.json();
 
         if (response.ok) {
-            resultadoDiv.innerHTML = marked.parse(data.respuesta);
+            // Debajo de la respuesta mostramos qué esfuerzo y qué modelo se han usado
+            let info = `Esfuerzo: ${data.esfuerzo} (${data.modo}) · Modelo: ${data.modelo}`;
+            if (data.aviso) {
+                info += ` - ${data.aviso}`;
+            }
+            resultadoDiv.innerHTML = marked.parse(data.respuesta) + `<p><em>${info}</em></p>`;
         } else {
             // Manejo de errores (ej: 429 Límite excedido)
             console.error(data.detail.error);

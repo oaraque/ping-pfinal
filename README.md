@@ -238,7 +238,12 @@ Debe tener esta estructura:
 ```json
 {
   "ai_agent": {
-    "system_instruction": "Escribe aquí las instrucciones de tu asistente de IA"
+    "system_instruction": "Escribe aquí las instrucciones de tu asistente de IA",
+    "modelos": {
+      "bajo": "gemini-3.1-flash-lite",
+      "medio": "gemini-3.6-flash",
+      "alto": "gemini-3.8-flash"
+    }
   },
   "database": {
     "user": "admin",
@@ -255,10 +260,46 @@ Explicación de los campos:
   asistente de IA particular. Puedes elegir el tema sobre el que quieres que te
   ayude; después, al hacerle preguntas relacionadas con ese tema, el asistente
   orientará sus respuestas según las instrucciones que hayas configurado.
+- `ai_agent.modelos`: los modelos de IA que usa el asistente particular según
+  el esfuerzo de la pregunta (ver el apartado siguiente). Ya vienen puestos en
+  el `config.json` del repositorio; no hace falta cambiarlos.
 - `database`: datos para conectar con MongoDB. En el servidor de la asignatura
   los valores habituales son usuario `admin`, contraseña `admin`, IP
   `localhost` y puerto `27017`. No los cambies salvo que te indiquen lo
   contrario.
+
+### Elegir el modelo según el esfuerzo (asistente particular)
+
+El asistente particular puede usar **tres modelos distintos** según el
+"esfuerzo" que requiera la pregunta. Los modelos se configuran en el bloque
+`modelos` de `config.json`, que ya viene relleno:
+
+- **bajo** (`gemini-3.1-flash-lite`): modelo rápido y barato, para preguntas
+  sencillas.
+- **medio** (`gemini-3.6-flash`): modelo intermedio.
+- **alto** (`gemini-3.8-flash`): el modelo más potente, para preguntas que
+  requieren razonar.
+
+Los tres modelos tienen cuota gratuita con una API Key de Google AI Studio. Si
+se borra el bloque `modelos`, la aplicación funciona igual que antes y usa
+`gemini-3.1-flash-lite` para todo.
+
+En la web, junto a la pregunta, hay un desplegable **"Esfuerzo"**:
+
+- **Automático**: la aplicación decide el esfuerzo mirando la pregunta. Si es
+  larga (más de 20 palabras) **y** contiene palabras como "explica", "compara",
+  "por qué", "analiza"... usa el esfuerzo alto. Si solo cumple una de las dos
+  cosas, el medio. Si no cumple ninguna, el bajo.
+- **Bajo / Medio / Alto**: eliges tú el esfuerzo a mano.
+
+Debajo de cada respuesta se indica qué esfuerzo y qué modelo se han usado. Si
+el modelo elegido no está disponible en ese momento (por ejemplo, porque se ha
+agotado su cuota gratuita), la aplicación reintenta automáticamente con el
+modelo de esfuerzo bajo y lo avisa en la respuesta.
+
+> Si ya tenías la aplicación desplegada de antes, recuerda volver a copiar
+> `index.html` y `frontend.js` a `/home/ping/static` (apartado 8) para que
+> aparezca el desplegable.
 
 Guarda y sal igual que antes (`Ctrl`+`O`, `Enter`, `Ctrl`+`X`).
 

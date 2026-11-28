@@ -60,6 +60,12 @@
         <p class="subtitle"><strong>Tu asistente inteligente particular.</strong><div class=""></div></p>
         <div class="controls">
             <input type="text" id="pregunta-ia-particular" placeholder="Formulación de pregunta...">
+            <select class="esfuerzo-ia-particular" title="Esfuerzo del modelo de IA">
+                <option value="auto">Esfuerzo: Automático</option>
+                <option value="bajo">Esfuerzo: Bajo</option>
+                <option value="medio">Esfuerzo: Medio</option>
+                <option value="alto">Esfuerzo: Alto</option>
+            </select>
             <button class="button-light-green" onclick="consultarIAparticular()">Consultar a IA</button>
         </div>
         <div id="resultado-ia-particular"> <em> La respuesta de la IA aparecerá aquí... </em> </div>

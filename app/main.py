@@ -21,7 +21,7 @@ from fastapi.responses import FileResponse
 from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
 from google import genai
 from google.genai import types
-from google.genai.errors import ClientError
+from google.genai.errors import ClientError, APIError
 from bson import ObjectId
 from bson.errors import InvalidId
 from datetime import datetime, timedelta
@@ -227,6 +227,47 @@ config_agente_alumnos = types.GenerateContentConfig(
     system_instruction=f"Hoy es {fecha_hoy}. {instruccion}",
     temperature=0.7
 )
+
+# Elección del modelo según el esfuerzo (solo para el asistente particular)
+# Tres niveles de esfuerzo: bajo, medio y alto. Cada uno usa un modelo distinto,
+# de más barato (menos potente) a más caro (más potente). Los modelos se ponen
+# en config.json y, si alguien no los ha puesto, se usa para todo el modelo de siempre.
+MODELO_POR_DEFECTO = "gemini-3.1-flash-lite"
+
+modelos_config = config_data['ai_agent'].get("modelos", {})
+
+MODELOS_ESFUERZO = {
+    "bajo": modelos_config.get("bajo", MODELO_POR_DEFECTO),
+    "medio": modelos_config.get("medio", MODELO_POR_DEFECTO),
+    "alto": modelos_config.get("alto", MODELO_POR_DEFECTO)
+}
+
+# Palabras que suelen aparecer en preguntas en las que el modelo tiene que
+# razonar más (en minúsculas, porque la pregunta se pasa a minúsculas)
+PALABRAS_DIFICILES = ["explica", "por qué", "por que", "compara", "analiza", "diferencia",
+                      "ventaja", "mira a ver", "paso a paso", "razona", "justifica", "demuestra"]
+
+# Modo automático: esto elige el esfuerzo según lo larga y lo difícil que sea la pregunta
+def elegir_esfuerzo(pregunta):
+    texto = pregunta.lower()
+
+    # 1. Es larga?
+    es_larga = len(texto.split()) > 20
+
+    # 2. Tiene alguna palabra difícil?
+    tiene_palabra_dificil = False
+    for palabra in PALABRAS_DIFICILES:
+        if palabra in texto:
+            tiene_palabra_dificil = True
+            break
+
+    # 3. Se decide el esfuerzo
+    if es_larga and tiene_palabra_dificil:
+        return "alto"
+    elif es_larga or tiene_palabra_dificil:
+        return "medio"
+    else:
+        return "bajo"
 
 # Variables global para almacenar respuesta de la AEMET en caché
 cache_datos = None
@@ -712,13 +753,31 @@ def procesar_trafico(url):
         ), 
         tags=["Asistente Particular"])
 
-async def obtener_analisis_particular(pregunta: str = Form(..., description="Pregunta a realizar al asistente.", examples=[""]), usuario: str = Depends(get_current_user)):
+async def obtener_analisis_particular(
+    pregunta: str = Form(..., description="Pregunta a realizar al asistente.", examples=[""]),
+    esfuerzo: str = Form("auto", description="Esfuerzo del modelo: auto, bajo, medio o alto."),
+    usuario: str = Depends(get_current_user)
+):
     """
     Permite enviar consulta a IA en función de la pregunta formula por el usuario. 
+    El modelo usado depende del esfuerzo elegido (o calculado en modo automático).
     """
     prompt = f"{pregunta}"
     
     logger.info("Pregunta del usuario: " + pregunta)
+
+    # 1. Decidimos el esfuerzo, o lo ha elegido el usuario en la web,
+    # o (si viene "auto" o cualquier otra cosa) lo calculamos con las reglas
+    if esfuerzo in MODELOS_ESFUERZO:
+        modo = "manual"
+    else:
+        esfuerzo = elegir_esfuerzo(pregunta)
+        modo = "automático"
+
+    modelo = MODELOS_ESFUERZO[esfuerzo]
+    aviso = None
+
+    logger.info(f"Esfuerzo {esfuerzo} ({modo}) -> modelo {modelo}")
 
     # * Posibilidad de ver los modelos de IA que dispone el API de Gemini:
     '''
@@ -727,16 +786,41 @@ async def obtener_analisis_particular(pregunta: str = Form(..., description="Pre
     '''
 
     try: 
-        # 3. Consultamos a Gemini
-        response = client.models.generate_content(
-            model='gemini-3.1-flash-lite',
-            contents=prompt,
-            config=config_agente_alumnos
-        )
+        # 2. Consultamos a Gemini con el modelo elegido
+        try:
+            response = client.models.generate_content(
+                model=modelo,
+                contents=prompt,
+                config=config_agente_alumnos
+            )
+        except APIError as e:
+            # Plan B por si el modelo falla (no tokens, saturado, no disponible...)
+            # lo intentamos una vez más con el modelo de esfuerzo bajo.
+            # Si el que ha fallado ya era el bajo, no hay plan B y dejamos pasar el error.
+            if modelo == MODELOS_ESFUERZO["bajo"]:
+                raise
+
+            logger.warning(f"El modelo {modelo} ha fallado ({e.code}), probamos con el de esfuerzo bajo")
+            aviso = f"El modelo de esfuerzo {esfuerzo} no estaba disponible, se ha usado el de esfuerzo bajo."
+            modelo = MODELOS_ESFUERZO["bajo"]
+
+            response = client.models.generate_content(
+                model=modelo,
+                contents=prompt,
+                config=config_agente_alumnos
+            )
         
         logger.info("Respuesta de la IA: " + response.text)
         
-        return {"respuesta": response.text, "disclaimer": "El contenido ha sido generado por IA y puede ser incorrecto."}
+        # 3. En la respuesta, devolvemos qué esfuerzo y qué modelo se han usado
+        return {
+            "respuesta": response.text,
+            "disclaimer": "El contenido ha sido generado por IA y puede ser incorrecto.",
+            "esfuerzo": esfuerzo,
+            "modo": modo,
+            "modelo": modelo,
+            "aviso": aviso
+        }
     
     except ClientError as e:
         
