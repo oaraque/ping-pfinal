@@ -1,6 +1,11 @@
 {
   "ai_agent": {
-    "system_instruction": ""
+    "system_instruction": "",
+    "modelos": {
+      "bajo": "gemini-3.1-flash-lite",
+      "medio": "gemini-3.6-flash",
+      "alto": "gemini-3.8-flash"
+    }
   },
   "database": {
     "user": "",
